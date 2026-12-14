@@ -25,6 +25,8 @@ public class LoanApplicationResponse {
 
     // Final loan decision: APPROVED or REJECTED.
     private String status;
+    private BigDecimal monthlyEmi;
+    private String rejectionReason;
 
     /*
      * No-argument constructor.
@@ -72,4 +74,8 @@ public class LoanApplicationResponse {
     public void setStatus(String status) {
         this.status = status;
     }
+    public BigDecimal getMonthlyEmi() { return monthlyEmi; }
+    public void setMonthlyEmi(BigDecimal monthlyEmi) { this.monthlyEmi = monthlyEmi; }
+    public String getRejectionReason() { return rejectionReason; }
+    public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
 }

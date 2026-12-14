@@ -8,6 +8,9 @@ import com.example.loanapplication.loan.service.LoanApprovalService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 /*
  * CONTROLLER LAYER: LoanController handles incoming HTTP requests related to loan applications.
@@ -54,6 +57,11 @@ public class LoanController {
         this.loanApprovalService = loanApprovalService;
     }
 
+    @GetMapping
+    public Page<LoanApplicationResponse> getLoans(@RequestParam Long userId, Pageable pageable) {
+        return loanApprovalService.getApplicationsForUser(userId, pageable).map(this::toResponse);
+    }
+
     /*
      * @PostMapping: Maps HTTP POST requests to this method.
      * WHY: POST is commonly used to create or submit a new resource.
@@ -68,7 +76,7 @@ public class LoanController {
              *
              * HOW: Spring uses an HTTP message converter, typically Jackson to deserialize the JSON into a LoanApplicationRequest object.
              */
-            @RequestBody LoanApplicationRequest request) {
+            @Valid @RequestBody LoanApplicationRequest request) {
 
         /*
          * STEP 1: Convert Request DTO into Entity.
@@ -82,6 +90,8 @@ public class LoanController {
         application.setLoanAmount(request.getLoanAmount());
         application.setAnnualIncome(request.getAnnualIncome());
         application.setCreditScore(request.getCreditScore());
+        application.setTenureMonths(request.getTenureMonths());
+        application.setExistingEmi(request.getExistingEmi());
 
         /*
          * STEP 2: Call the Service Layer.
@@ -98,12 +108,7 @@ public class LoanController {
          *
          * We create a response DTO to control which fields are returned to the client instead of exposing the entire entity.
          */
-        LoanApplicationResponse response = new LoanApplicationResponse();
-
-        response.setId(savedApplication.getId());
-        response.setUserId(savedApplication.getUserId());
-        response.setLoanAmount(savedApplication.getLoanAmount());
-        response.setStatus(savedApplication.getStatus());
+        LoanApplicationResponse response = toResponse(savedApplication);
 
         /*
          * STEP 4: Return the HTTP Response.
@@ -116,5 +121,16 @@ public class LoanController {
          * The response DTO becomes the JSON response body.
          */
         return new ResponseEntity<>(response, HttpStatus.CREATED);
+    }
+
+    private LoanApplicationResponse toResponse(LoanApplication application) {
+        LoanApplicationResponse response = new LoanApplicationResponse();
+        response.setId(application.getId());
+        response.setUserId(application.getUserId());
+        response.setLoanAmount(application.getLoanAmount());
+        response.setStatus(application.getStatus());
+        response.setMonthlyEmi(application.getMonthlyEmi());
+        response.setRejectionReason(application.getRejectionReason());
+        return response;
     }
 }

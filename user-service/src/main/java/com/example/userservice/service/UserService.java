@@ -2,9 +2,10 @@ package com.example.userservice.service;
 
 import com.example.userservice.entity.User;
 import com.example.userservice.repository.UserRepository;
+import com.example.userservice.exception.DuplicateEmailException;
+import com.example.userservice.exception.UserNotFoundException;
 
 import org.springframework.stereotype.Service;
-import java.util.Optional;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -25,6 +26,10 @@ public class UserService {
     // Creates a new user and saves it in the database.
     public User createUser(User user) {
 
+        if (userRepository.existsByEmail(user.getEmail())) {
+            throw new DuplicateEmailException();
+        }
+
         // Records the date and time when the user is created.
         user.setCreatedAt(LocalDateTime.now());
 
@@ -39,7 +44,7 @@ public class UserService {
     public User getUserById(Long id) {
         return userRepository.findById(id)
                 .orElseThrow(() ->
-                        new RuntimeException("User not found with ID: " + id));
+                        new UserNotFoundException(id));
     }
 
     // Retrieves all users from the database.

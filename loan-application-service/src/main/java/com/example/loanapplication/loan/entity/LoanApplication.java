@@ -25,6 +25,11 @@ public class LoanApplication {
     // Current status of the loan application.
     private String status;
 
+    private Integer tenureMonths;
+    private BigDecimal existingEmi;
+    private BigDecimal monthlyEmi;
+    private String rejectionReason;
+
     public LoanApplication() {
     }
     public Long getId() {
@@ -70,4 +75,13 @@ public class LoanApplication {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    public Integer getTenureMonths() { return tenureMonths; }
+    public void setTenureMonths(Integer tenureMonths) { this.tenureMonths = tenureMonths; }
+    public BigDecimal getExistingEmi() { return existingEmi; }
+    public void setExistingEmi(BigDecimal existingEmi) { this.existingEmi = existingEmi; }
+    public BigDecimal getMonthlyEmi() { return monthlyEmi; }
+    public void setMonthlyEmi(BigDecimal monthlyEmi) { this.monthlyEmi = monthlyEmi; }
+    public String getRejectionReason() { return rejectionReason; }
+    public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
 }

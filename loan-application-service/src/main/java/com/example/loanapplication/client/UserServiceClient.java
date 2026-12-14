@@ -2,7 +2,10 @@ package com.example.loanapplication.client;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import com.example.loanapplication.user.entity.User;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.client.ResourceAccessException;
+import com.example.loanapplication.loan.exception.ApplicantNotFoundException;
+import com.example.loanapplication.loan.exception.UserServiceUnavailableException;
 
 /*
  * CLIENT LAYER: UserServiceClient is responsible for communicating with the separate User Service microservice through HTTP.
@@ -26,11 +29,16 @@ public class UserServiceClient {
      *
      * RestClient sends the HTTP request and converts the JSON response into a Java User object.
      */
-    public User getUserById(Long id) {
-
-        return restClient.get()
-                .uri("/users/{id}", id)
-                .retrieve()
-                .body(User.class);
+    public UserSummary getUserById(Long id) {
+        try {
+            return restClient.get().uri("/users/{id}", id).retrieve().body(UserSummary.class);
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 404) throw new ApplicantNotFoundException();
+            if (ex.getStatusCode().is5xxServerError()) throw new UserServiceUnavailableException();
+            throw ex;
+        } catch (ResourceAccessException ex) {
+            throw new UserServiceUnavailableException();
+        }
     }
+
 }

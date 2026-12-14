@@ -1,6 +1,7 @@
 
 package com.example.loanapplication.loan.dto;
 
+import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 
 /*
@@ -16,16 +17,26 @@ import java.math.BigDecimal;
 public class LoanApplicationRequest {
 
     // ID of the existing user submitting the loan application.
+    @NotNull
     private Long userId;
 
     // Amount of money the user wants to borrow.
+    @NotNull @DecimalMin(value = "0", inclusive = false)
     private BigDecimal loanAmount;
 
     // Applicant's annual income, used to evaluate loan eligibility.
+    @NotNull @DecimalMin(value = "0", inclusive = false)
     private BigDecimal annualIncome;
 
     // Applicant's credit score, used to check the minimum score requirement.
+    @NotNull @Min(300) @Max(900)
     private Integer creditScore;
+
+    @NotNull @Min(1)
+    private Integer tenureMonths;
+
+    @NotNull @DecimalMin(value = "0")
+    private BigDecimal existingEmi;
 
     /*
      * No-argument constructor.
@@ -73,4 +84,9 @@ public class LoanApplicationRequest {
     public void setCreditScore(Integer creditScore) {
         this.creditScore = creditScore;
     }
+
+    public Integer getTenureMonths() { return tenureMonths; }
+    public void setTenureMonths(Integer tenureMonths) { this.tenureMonths = tenureMonths; }
+    public BigDecimal getExistingEmi() { return existingEmi; }
+    public void setExistingEmi(BigDecimal existingEmi) { this.existingEmi = existingEmi; }
 }

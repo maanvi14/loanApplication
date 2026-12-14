@@ -3,6 +3,9 @@ package com.example.loanapplication.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import java.time.Duration;
 
 /*
  * CONFIGURATION CLASS:
@@ -18,10 +21,13 @@ public class UserServiceClientConfig {
      * Other classes can use this bean to send HTTP requests to user-service.
      */
     @Bean //tells Spring to create and manage the returned object.
-    public RestClient userServiceRestClient() { //Spring's HTTP client, which lets one Spring Boot application call another application through REST APIs.
-
+    public RestClient userServiceRestClient(@Value("${user-service.base-url}") String baseUrl) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(2));
+        requestFactory.setReadTimeout(Duration.ofSeconds(3));
         return RestClient.builder()
-                .baseUrl("http://localhost:8081")
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
                 .build();
     }
 }

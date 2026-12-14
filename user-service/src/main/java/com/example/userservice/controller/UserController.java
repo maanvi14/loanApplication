@@ -2,11 +2,14 @@ package com.example.userservice.controller;
 
 import com.example.userservice.entity.User;
 import com.example.userservice.service.UserService;
+import com.example.userservice.dto.CreateUserRequest;
+import com.example.userservice.dto.UserResponse;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import jakarta.validation.Valid;
 
 /*
  * CONTROLLER LAYER: UserController handles incoming HTTP requests related to users.
@@ -35,13 +38,19 @@ public class UserController {
      * ResponseEntity allows us to return an HTTP status code along with the response body.
      */
     @PostMapping
-    public ResponseEntity<User> createUser(@RequestBody User user) {
+    public ResponseEntity<UserResponse> createUser(@Valid @RequestBody CreateUserRequest request) {
 
+        User user = new User();
+        user.setName(request.name());
+        user.setEmail(request.email());
+        user.setPhoneNumber(request.phoneNumber());
         User savedUser = userService.createUser(user);
+        UserResponse response = new UserResponse(savedUser.getId(), savedUser.getName(),
+                savedUser.getEmail(), savedUser.getPhoneNumber(), savedUser.getCreatedAt());
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body(savedUser);
+                .body(response);
     }
 
     /*

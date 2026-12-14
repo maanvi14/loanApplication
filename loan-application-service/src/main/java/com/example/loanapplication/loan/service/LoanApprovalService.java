@@ -6,8 +6,13 @@ import com.example.loanapplication.loan.repository.LoanApplicationRepository;
 import com.example.loanapplication.client.UserServiceClient;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import org.springframework.beans.factory.annotation.Value;
 
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 /*
  * MILESTONE 2:
@@ -21,22 +26,15 @@ import org.springframework.stereotype.Service;
 @Service
 public class LoanApprovalService {
 
-    /*
-     * BASELINE BUSINESS RULES (OUR PROJECT ASSUMPTIONS):
-     *
-     * 1. Minimum credit score = 700.
-     * 2. Annual income must be greater than zero.
-     * 3. Requested loan amount must be greater than zero.
-     * 4. Requested loan must not exceed 5 times annual income.
-     * 5. Credit score must be between 300 and 900.
-     */
-
+    // Loan eligibility checks are applied in the requested order below.
     private static final int MIN_CREDIT_SCORE = 700;
-    private static final int MIN_VALID_CREDIT_SCORE = 300;
-    private static final int MAX_VALID_CREDIT_SCORE = 900;
 
-    private static final BigDecimal MAX_LOAN_INCOME_MULTIPLIER =
-            BigDecimal.valueOf(5);
+    private static final BigDecimal ONE = BigDecimal.ONE;
+    private static final BigDecimal TWELVE = BigDecimal.valueOf(12);
+    private static final BigDecimal HALF = new BigDecimal("0.50");
+    private static final MathContext MC = new MathContext(24, RoundingMode.HALF_UP);
+    @Value("${loan.annual-interest-rate}")
+    private BigDecimal annualInterestRate;
 
     // Dependency used to communicate with the separate User Service.
     private final UserServiceClient userServiceClient;
@@ -66,44 +64,32 @@ public class LoanApprovalService {
      * Otherwise, returns REJECTED.
      */
     public String evaluateLoan(LoanApplication application) {
-
-        // Rule 1: Requested loan amount must be positive.
-        if (application.getLoanAmount() == null ||
-                application.getLoanAmount().compareTo(BigDecimal.ZERO) <= 0) {
-            return "REJECTED";
+        application.setMonthlyEmi(calculateEmi(application.getLoanAmount(), application.getTenureMonths()));
+        String rejectionReason = null;
+        if (application.getLoanAmount().compareTo(new BigDecimal("10000")) < 0 ||
+                application.getLoanAmount().compareTo(new BigDecimal("1000000")) > 0) {
+            rejectionReason = "AMOUNT_OUT_OF_RANGE";
+        } else if (application.getTenureMonths() < 6 || application.getTenureMonths() > 60) {
+            rejectionReason = "TENURE_OUT_OF_RANGE";
+        } else if (application.getCreditScore() < MIN_CREDIT_SCORE) {
+            rejectionReason = "LOW_CREDIT_SCORE";
+        } else {
+            BigDecimal monthlyIncome = application.getAnnualIncome().divide(TWELVE, MC);
+            BigDecimal allowedPayment = monthlyIncome.multiply(HALF);
+            if (application.getExistingEmi().add(application.getMonthlyEmi()).compareTo(allowedPayment) > 0) {
+                rejectionReason = "NOT_AFFORDABLE";
+            }
         }
-
-        // Rule 2: Annual income must be positive.
-        if (application.getAnnualIncome() == null ||
-                application.getAnnualIncome().compareTo(BigDecimal.ZERO) <= 0) {
-            return "REJECTED";
-        }
-
-        // Rule 3: Credit score must be within the valid range.
-        Integer creditScore = application.getCreditScore();
-
-        if (creditScore == null ||
-                creditScore < MIN_VALID_CREDIT_SCORE ||
-                creditScore > MAX_VALID_CREDIT_SCORE) {
-            return "REJECTED";
-        }
-
-        // Rule 4: Applicant must meet the minimum credit score.
-        if (creditScore < MIN_CREDIT_SCORE) {
-            return "REJECTED";
-        }
-
-        // Rule 5: Loan amount must not exceed 5 times annual income.
-        BigDecimal maximumEligibleLoan =
-                application.getAnnualIncome()
-                        .multiply(MAX_LOAN_INCOME_MULTIPLIER);
-
-        if (application.getLoanAmount().compareTo(maximumEligibleLoan) > 0) {
-            return "REJECTED";
-        }
-
-        // All business rules have been satisfied.
+        application.setRejectionReason(rejectionReason);
+        if (rejectionReason != null) return "REJECTED";
         return "APPROVED";
+    }
+
+    private BigDecimal calculateEmi(BigDecimal principal, Integer tenureMonths) {
+        BigDecimal monthlyRate = annualInterestRate.divide(new BigDecimal("1200"), MC);
+        BigDecimal growth = ONE.add(monthlyRate, MC).pow(tenureMonths, MC);
+        return principal.multiply(monthlyRate, MC).multiply(growth, MC)
+                .divide(growth.subtract(ONE, MC), MC).setScale(2, RoundingMode.HALF_UP);
     }
 
     /*
@@ -133,6 +119,10 @@ public class LoanApprovalService {
 
         // Save the loan application in the loan database.
         return loanApplicationRepository.save(application);
+    }
+
+    public Page<LoanApplication> getApplicationsForUser(Long userId, Pageable pageable) {
+        return loanApplicationRepository.findByUserId(userId, pageable);
     }
 }
 
