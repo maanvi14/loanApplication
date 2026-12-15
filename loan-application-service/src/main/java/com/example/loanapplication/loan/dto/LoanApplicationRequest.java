@@ -1,4 +1,3 @@
-
 package com.example.loanapplication.loan.dto;
 
 import jakarta.validation.constraints.*;

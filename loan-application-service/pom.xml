@@ -29,10 +29,10 @@
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
-        <!-- Spring AOP: Enables Aspect-Oriented Programming -->
+        <!-- Spring Boot 4: AspectJ support for Spring AOP -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aop</artifactId>
+            <artifactId>spring-boot-starter-aspectj</artifactId>
         </dependency>
 
         <!-- Spring Web MVC: REST controllers and HTTP APIs -->

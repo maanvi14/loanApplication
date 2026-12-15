@@ -64,16 +64,20 @@ public class UserServiceMonitoringAspect {
 
     // @Pointcut defines WHICH method executions Spring AOP should intercept.
     //
-    // execution(* com.example.userservice.user.service.UserService.*(..))
+    // execution(* com.example.userservice.service.UserService.*(..))
     //
-    // execution(...) -> Matches method execution.
-    // First *        -> Any return type (void, String, UserResponse, etc.).
+    // execution(...) -> Matches method executions.
+    // First *        -> Any return type (void, String, User, etc.).
     // UserService    -> Targets this specific class.
     // Second *       -> Any method name inside the class.
     // (..)           -> Any number and type of method arguments.
+    //
+    // IMPORTANT:
+    // The package is com.example.userservice.service
+    // because UserService.java is located directly inside the service package.
 
     @Pointcut(
-            "execution(* com.example.userservice.user.service.UserService.*(..))"
+            "execution(* com.example.userservice.service.UserService.*(..))"
     )
 
     // This empty method acts as a reusable name for the pointcut expression.
@@ -92,6 +96,9 @@ public class UserServiceMonitoringAspect {
     //
     // OBJECTIVE:
     // To record when a user-related business operation begins execution.
+    //
+    // Real-world example:
+    // When a customer requests account creation, we log that the operation started.
 
     @Before("userServiceMethods()")
     public void logMethodStart() {
@@ -110,6 +117,9 @@ public class UserServiceMonitoringAspect {
     // 2. Throws an exception.
     //
     // It behaves similarly to a finally block.
+    //
+    // Real-world example:
+    // Whether account creation succeeds or fails, we log that the operation ended.
 
     @After("userServiceMethods()")
     public void logMethodCompletion() {
@@ -129,6 +139,9 @@ public class UserServiceMonitoringAspect {
     //
     // OBJECTIVE:
     // To identify successful completion of user-related operations.
+    //
+    // Real-world example:
+    // When a new user is successfully saved in the database, we log success.
 
     @AfterReturning("userServiceMethods()")
     public void logSuccessfulExecution() {
@@ -148,6 +161,10 @@ public class UserServiceMonitoringAspect {
     // pointcut  -> Specifies which methods should be monitored.
     // throwing  -> Connects the thrown exception to the parameter named exception.
     // Throwable -> Parent type of Java Exceptions and Errors.
+    //
+    // Real-world example:
+    // If a duplicate email is detected during user creation, the exception
+    // is logged to help identify the failure.
 
     @AfterThrowing(
             pointcut = "userServiceMethods()",
@@ -175,6 +192,9 @@ public class UserServiceMonitoringAspect {
     // Object -> Allows us to return the original method's result.
     //
     // throws Throwable -> Required because proceed() can propagate exceptions.
+    //
+    // Real-world example:
+    // We measure how long fetching a customer's account details takes.
 
     @Around("userServiceMethods()")
     public Object measureExecutionTime(
@@ -194,7 +214,7 @@ public class UserServiceMonitoringAspect {
             // proceed() invokes the actual UserService business method.
             //
             // The result stores whatever value the original method returns.
-            // For example, a UserResponse or a list of users.
+            // For example, a User object or a list of users.
 
             Object result = joinPoint.proceed();
 
