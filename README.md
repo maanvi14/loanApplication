@@ -27,9 +27,9 @@ flowchart LR
     UserDB[(user_db)]
     LoanDB[(loan_db)]
 
-    Client -->|POST /users| UserService
-    Client -->|POST /loans| LoanService
-    LoanService -->|GET /users/{id}| UserService
+    Client -->|"POST /users"| UserService
+    Client -->|"POST /loans"| LoanService
+    LoanService -->|"GET /users/{id}"| UserService
     UserService --> UserDB
     LoanService --> LoanDB
 ```
@@ -189,12 +189,39 @@ SELECT * FROM loan_applications;
 
 ```text
 loan_application/
-├── pom.xml                       # Maven parent and module declarations
-├── user-service/                 # User REST API and user_db persistence
-└── loan-application-service/     # Loan API, eligibility rules, and loan_db persistence
+|-- pom.xml
+|-- mvnw / mvnw.cmd
+|-- user-service/
+|   |-- pom.xml
+|   `-- src/
+|       |-- main/java/com/example/userservice/
+|       |   |-- controller/
+|       |   |-- service/
+|       |   |-- repository/
+|       |   |-- entity/
+|       |   |-- dto/
+|       |   |-- exception/
+|       |   `-- UserServiceApplication.java
+|       |-- main/resources/application.properties
+|       `-- test/java/com/example/userservice/
+`-- loan-application-service/
+    |-- pom.xml
+    `-- src/
+        |-- main/java/com/example/loanapplication/
+        |   |-- loan/controller/
+        |   |-- loan/service/
+        |   |-- loan/repository/
+        |   |-- loan/entity/
+        |   |-- loan/dto/
+        |   |-- loan/exception/
+        |   |-- client/
+        |   |-- config/
+        |   `-- LoanApplication.java
+        |-- main/resources/application.properties
+        `-- test/java/com/example/loanapplication/
 ```
 
-Each service follows controller, service, repository, entity, and DTO layers. The loan service also has a `client` package for communication with User Service.
+The root `pom.xml` builds both service modules. Each service separates its REST controllers, business logic, persistence, entities, and request/response DTOs. The loan service has additional `client` and `config` packages for calling and configuring the User Service connection.
 
 ## Tests
 
@@ -228,4 +255,3 @@ The modules include automated tests for User Service integration and Loan Servic
 - Integrated the services over HTTP using Spring `RestClient`; loan submission checks the user before applying loan rules.
 - Mapped a missing user to `404 Not Found` and an unavailable User Service to `503 Service Unavailable`.
 
-These milestones build on the supplied Month 2 Spring Boot foundations and persistence/service learning material. API and database verification can be performed with Postman and MySQL Workbench. No Postman collection is included in the repository at this time.
