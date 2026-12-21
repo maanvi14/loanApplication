@@ -15,17 +15,19 @@ import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-
+import com.example.loanapplication.event.LoanStatusChangedEventPublisher;
 class LoanApprovalServiceTest {
     private LoanApplicationRepository repository;
     private UserServiceClient userClient;
+    private LoanStatusChangedEventPublisher eventPublisher;
     private LoanApprovalService service;
 
     @BeforeEach
     void setUp() {
         repository = mock(LoanApplicationRepository.class);
         userClient = mock(UserServiceClient.class);
-        service = new LoanApprovalService(repository, userClient);
+        eventPublisher = mock(LoanStatusChangedEventPublisher.class);
+        service = new LoanApprovalService(repository, userClient, eventPublisher);
         ReflectionTestUtils.setField(service, "annualInterestRate", new BigDecimal("12"));
     }
 
