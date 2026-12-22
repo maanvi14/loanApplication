@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import jakarta.validation.Valid;
-
+import com.example.userservice.dto.UpdateUserRequest;
 /*
  * CONTROLLER LAYER: UserController handles incoming HTTP requests related to users.
  *
@@ -135,6 +135,75 @@ public class UserController {
 
         // STEP 3: Return HTTP 200 OK with the list of response DTOs.
         return ResponseEntity.ok(responses);
+    }
+    /*
+     * MONTH 3 IMPLEMENTATION – REDIS CACHE MANAGEMENT
+     *
+     * As part of Month 3, we are extending the User Service to support updating and deleting existing users.
+     *
+     * These operations are integrated with Redis cache management:
+     *
+     * 1. PUT /users/{id}:
+     *    Updates user details in MySQL and evicts the corresponding cached entry from Redis to prevent stale data.
+     *
+     * 2. DELETE /users/{id}:
+     *    Deletes the user from MySQL and evicts the corresponding cached entry from Redis to prevent deleted user data
+     *    from remaining in the cache.
+     *
+     * This ensures that Redis stays consistent with the latest user data stored in MySQL.
+     */
+     // =========================================================================
+    //  API 4: PUT /users/{id} - UPDATE USER DETAILS
+   // =========================================================================
+
+    /*
+     * @PutMapping maps HTTP PUT requests to this method.
+     *
+     * @PathVariable extracts the user ID from the URL.
+     *
+     * @RequestBody converts the incoming JSON into UpdateUserRequest.
+     *
+     * @Valid triggers validation of the updated user details.
+     *
+     * The service updates the user in MySQL and @CacheEvict removes the corresponding user entry from Redis.
+     */
+
+    @PutMapping("/{id}")
+    public ResponseEntity<UserResponse> updateUser(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateUserRequest request) {
+
+        // STEP 1: Update the user through the service layer.
+        User updatedUser = userService.updateUser(id, request);
+
+        // STEP 2: Convert the updated entity into a response DTO.
+        UserResponse response = toResponse(updatedUser);
+
+        // STEP 3: Return HTTP 200 OK with the updated user details.
+        return ResponseEntity.ok(response);
+    }
+
+
+// =========================================================================
+// API 5: DELETE /users/{id} - DELETE A USER
+// =========================================================================
+
+    /*
+     * @DeleteMapping maps HTTP DELETE requests to this method.
+     *
+     * @PathVariable extracts the user ID from the URL.
+     *
+     * The service deletes the user from MySQL and @CacheEvict removes the corresponding entry from Redis.
+     */
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteUser(@PathVariable Long id) {
+
+        // STEP 1: Delete the user through the service layer.
+        userService.deleteUser(id);
+
+        // STEP 2: Return HTTP 204 NO CONTENT after successful deletion.
+        return ResponseEntity.noContent().build();
     }
 
 
