@@ -56,3 +56,6 @@ Desktop.ini
 
 # Help files
 HELP.md
+
+# Prevent database credentials from being pushed to GitHub.
+.env
