@@ -1,114 +1,131 @@
-# Loan Application Backend
+# Loan Application Platform
 
-A Java 21 and Spring Boot project that manages users and evaluates loan applications. The repository contains two independently runnable services backed by separate MySQL databases:
+A Java 21, Spring Boot, and Maven multi-module project for user management, loan evaluation, and asynchronous loan status notifications. It contains three independently runnable services and a Docker Compose environment for the supporting infrastructure.
 
-- **User Service** manages applicant records on port `8081`.
-- **Loan Application Service** validates applications, calculates EMI, verifies applicants through the User Service, and stores decisions on port `8080`.
+## Services and architecture
 
-## Features
-
-- Create and retrieve users, including listing all users.
-- Submit loan applications and retrieve a user's applications with pagination.
-- Validate request data and return structured HTTP errors.
-- Calculate monthly EMI using the configured annual interest rate (12% by default).
-- Persist both approved and rejected loan decisions.
-- Verify applicant existence through an HTTP call from Loan Application Service to User Service.
-- Log service timings with Spring AOP.
-
-## Architecture
-
-The repository is a Maven multi-module project with two Spring Boot applications. Each service owns its own HTTP API, business logic, persistence layer, and database. The Loan Application Service calls the User Service over HTTP to confirm that an applicant exists before evaluating or saving an application.
+| Service | Port | Responsibility | Storage / dependencies |
+| --- | ---: | --- | --- |
+| `user-service` | `8081` | Create, retrieve, update, and delete users; cache user lookups | MySQL `loan_db`, Redis |
+| `loan-application-service` | `8080` | Verify applicants, evaluate and persist loan applications, publish status events | MySQL `loan_db`, User Service, Kafka |
+| `notification-service` | `8082` | Consume loan status events, track processed event IDs, and simulate notifications in logs | MySQL `notification_db`, Kafka |
 
 ```mermaid
 flowchart LR
-    Client[Client]
-    UserService[user-service<br/>:8081]
-    LoanService[loan-application-service<br/>:8080]
-    UserDB[(user_db)]
-    LoanDB[(loan_db)]
-
-    Client -->|"POST /users"| UserService
-    Client -->|"POST /loans"| LoanService
-    LoanService -->|"GET /users/{id}"| UserService
-    UserService --> UserDB
+    Client --> UserService[User Service :8081]
+    Client --> LoanService[Loan Application Service :8080]
+    LoanService -->|verify applicant| UserService
+    LoanService -->|loan-status-changed| Kafka[(Kafka)]
+    Kafka --> Notification[Notification Service :8082]
+    UserService --> Redis[(Redis cache)]
+    UserService --> LoanDB[(MySQL loan_db)]
     LoanService --> LoanDB
+    Notification --> NotificationDB[(MySQL notification_db)]
 ```
 
-Within each service, controllers handle HTTP requests and DTO conversion, service classes hold application or business logic, and Spring Data repositories persist entities using JPA/Hibernate. The loan database stores the user ID with an application; the services do not share a cross-database entity relationship. The User Service is a separately running Spring Boot application, while the loan domain remains in its own application/module.
+The User Service and Loan Application Service currently use the same `loan_db` database in both their local application configuration and Docker Compose configuration. They own separate tables and communicate over HTTP; the loan service stores a user ID rather than a cross-service JPA relationship. The Notification Service uses its own database. Notification delivery is currently simulated through application logs; no email or SMS provider is configured.
+
+## Implemented features
+
+- User CRUD endpoints with request validation and duplicate email handling.
+- Redis caching for `GET /users/{id}`; successful user updates and deletions evict the corresponding cached entry. Cache TTL is 10 minutes.
+- Loan submission with applicant verification through the User Service, EMI calculation, approval or rejection, and persistence of both decisions.
+- Paginated loan history by user ID.
+- Kafka events published to `loan-status-changed` after loan evaluation. The notification consumer records processed event IDs to prevent duplicate processing and logs a simulated notification. Failed events are routed to `loan-status-changed.DLT` after retries.
+- Spring AOP service timing/monitoring aspects.
 
 ## Technology
 
-- Java 21
-- Spring Boot 4.2.0
-- Spring Web MVC, Spring Data JPA, Jakarta Validation, Spring AOP
-- Hibernate and MySQL Connector/J
-- Maven multi-module build
+- Java 21, Spring Boot 4.2.0, Maven
+- Spring MVC, Spring Data JPA, Hibernate, Jakarta Validation, Spring AOP
+- MySQL 8.4, Redis 7.4, Apache Kafka 4.4.0
+- Docker and Docker Compose
 
-## Prerequisites
+## Run with Docker Compose
 
-- JDK 21
-- MySQL Server
-- Maven (or use the included Maven Wrapper)
+Docker Compose starts MySQL, Kafka, Redis, and all three application services. The Compose file reads `DB_PASSWORD` from a root `.env` file. Set it to the MySQL root password you want Compose to use; do not commit real credentials.
 
-Create the two databases before starting the services:
-
-```sql
-CREATE DATABASE user_db;
-CREATE DATABASE loan_db;
+```dotenv
+DB_PASSWORD=your-mysql-password
 ```
 
-The services use the MySQL account `root` and read its password from the `DB_PASSWORD` environment variable. Set it in the terminal where you start the services. For PowerShell:
+From the repository root:
+
+```bash
+docker compose up --build
+```
+
+The first MySQL initialization creates `loan_db` and `notification_db`. The `mysql_data` volume persists database data across container restarts. Published host ports are:
+
+| Component | Host address |
+| --- | --- |
+| Loan Application Service | `http://localhost:8080` |
+| User Service | `http://localhost:8081` |
+| Notification Service | `http://localhost:8082` |
+| MySQL | `localhost:3307` |
+| Kafka | `localhost:9093` |
+| Redis | `localhost:6380` |
+
+Kafka and MySQL use different internal and host ports in Compose. Containers connect using service names and internal ports; locally run applications use the localhost configuration described below.
+
+Stop the stack with `docker compose down`. Add `-v` only if you also intend to remove the persisted Compose volumes and their data.
+
+## Run services locally
+
+Prerequisites: JDK 21, MySQL, Redis, Kafka, and the included Maven Wrapper. Create the databases and set the database password in each service process environment:
+
+```sql
+CREATE DATABASE loan_db;
+CREATE DATABASE notification_db;
+```
+
+PowerShell example:
 
 ```powershell
 $env:DB_PASSWORD = "your-mysql-password"
 ```
 
-Configure a different username, database URL, or port by overriding the corresponding Spring properties. Hibernate is configured with `ddl-auto=update`, so it creates or updates the tables when each service starts.
-
-## Build
-
-From the repository root:
-
-```bash
-./mvnw clean package
-```
-
-On Windows, use `mvnw.cmd` instead of `./mvnw`.
-
-## Run the services
-
-Start each service in a separate terminal from the repository root. The `DB_PASSWORD` variable must be available in both terminals.
-
-```bash
-./mvnw -pl user-service spring-boot:run
-```
-
-```bash
-./mvnw -pl loan-application-service spring-boot:run
-```
-
-Windows commands:
+Default local configuration expects MySQL at `localhost:3306`, Redis at `localhost:6379`, and Kafka at `localhost:9092`. Start the infrastructure first, then run each service in a separate terminal from the repository root:
 
 ```powershell
 .\mvnw.cmd -pl user-service spring-boot:run
 .\mvnw.cmd -pl loan-application-service spring-boot:run
+.\mvnw.cmd -pl notification-service spring-boot:run
 ```
 
-The services are available at `http://localhost:8081` (users) and `http://localhost:8080` (loans). Start the User Service before submitting loan applications because the Loan Application Service checks that the applicant exists.
+The Loan Application Service calls the User Service at `http://localhost:8081` by default. Override `user-service.base-url` when running it in a different environment. Override standard Spring datasource and Kafka properties as needed.
 
-## API
+## Build and tests
 
-All request and response bodies use JSON.
+Build all Maven modules from the repository root:
 
-### User Service (`http://localhost:8081`)
+```powershell
+.\mvnw.cmd clean package
+```
+
+Run the automated tests:
+
+```powershell
+.\mvnw.cmd test
+```
+
+The repository includes tests for user persistence/integration, loan approval rules, loan controller validation, and User Service client behavior.
+
+## HTTP API
+
+All request and response bodies are JSON.
+
+### User Service — `http://localhost:8081`
 
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
 | `POST` | `/users` | Create a user | `201 Created` |
-| `GET` | `/users/{id}` | Retrieve a user by ID | `200 OK` |
+| `GET` | `/users/{id}` | Retrieve one user (Redis cached) | `200 OK` |
 | `GET` | `/users` | List users | `200 OK` |
+| `PUT` | `/users/{id}` | Update a user's name, email, and phone | `200 OK` |
+| `DELETE` | `/users/{id}` | Delete a user | `204 No Content` |
 
-Create user example:
+Create a user:
 
 ```http
 POST /users
@@ -123,14 +140,16 @@ Content-Type: application/json
 }
 ```
 
-### Loan Application Service (`http://localhost:8080`)
+Update uses the same fields at `PUT /users/{id}`. Both operations reject invalid email or blank required fields. The update endpoint also requires a ten-digit phone number. Duplicate email and unknown user errors are handled by the service's exception handler.
+
+### Loan Application Service — `http://localhost:8080`
 
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
-| `POST` | `/loans` | Submit and evaluate a loan application | `201 Created` |
-| `GET` | `/loans?userId={id}` | Get a user's applications (Spring Data pagination parameters are supported) | `200 OK` |
+| `POST` | `/loans` | Submit, evaluate, and store a loan application | `201 Created` |
+| `GET` | `/loans?userId={id}` | Return a user's applications, paginated | `200 OK` |
 
-Submit application example:
+Submit an application:
 
 ```http
 POST /loans
@@ -148,110 +167,66 @@ Content-Type: application/json
 }
 ```
 
-The response includes the application ID, user ID, loan amount, decision (`APPROVED` or `REJECTED`), calculated monthly EMI, and a rejection reason when applicable.
+The response contains the application ID, user ID, loan amount, status, monthly EMI, and rejection reason when applicable. The history endpoint uses Spring `Pageable` query parameters such as `page`, `size`, and `sort`.
 
-### Loan decision rules
+### Loan evaluation
 
-The applicant must exist in User Service. The application is approved only when all of these conditions pass:
+The service first verifies that `userId` exists. It then applies these business rules in order:
 
-- Loan amount is from `10,000` to `1,000,000`, inclusive.
-- Tenure is from 6 to 60 months, inclusive.
-- Credit score is at least 700.
-- Existing monthly EMI plus the calculated EMI is no more than 50% of monthly income (`annualIncome / 12`).
+1. Loan amount must be between `10,000` and `1,000,000`, inclusive.
+2. Tenure must be between 6 and 60 months, inclusive.
+3. Credit score must be at least 700.
+4. Existing EMI plus calculated EMI must not exceed 50% of monthly income (`annualIncome / 12`).
 
-The annual interest rate is configured by `loan.annual-interest-rate` in the Loan Application Service and defaults to `12` (%). Business rule failures are stored as rejected applications with a reason: `AMOUNT_OUT_OF_RANGE`, `TENURE_OUT_OF_RANGE`, `LOW_CREDIT_SCORE`, or `NOT_AFFORDABLE`. Invalid request fields return `400 Bad Request`; unknown applicants return `404 Not Found`; an unavailable User Service returns `503 Service Unavailable`.
+The default annual interest rate is 12%, configured by `loan.annual-interest-rate`. Business-rule failures are stored as rejected applications with one of `AMOUNT_OUT_OF_RANGE`, `TENURE_OUT_OF_RANGE`, `LOW_CREDIT_SCORE`, or `NOT_AFFORDABLE`. Missing or invalid request fields fail validation with `400 Bad Request`; an unknown applicant returns `404 Not Found`; an unavailable User Service returns `503 Service Unavailable`.
 
-Evaluation checks are applied in this order after the User Service confirms the applicant:
+## Event flow
 
-1. **Loan amount:** reject amounts below 10,000 or above 1,000,000 with `AMOUNT_OUT_OF_RANGE`.
-2. **Tenure:** reject terms shorter than 6 months or longer than 60 months with `TENURE_OUT_OF_RANGE`.
-3. **Credit score:** reject scores below 700 with `LOW_CREDIT_SCORE`.
-4. **Affordability:** calculate monthly EMI at the configured annual rate, then compare `existingEmi + monthlyEmi` with `annualIncome / 12 × 0.50`. Reject when total monthly repayments exceed that limit with `NOT_AFFORDABLE`.
+After saving an evaluated application, the Loan Application Service publishes a `LoanStatusChangedEvent` to Kafka topic `loan-status-changed`. The event includes an event ID, loan ID, user ID, status, and message. The Notification Service consumes the event, records its event ID in `notification_db.processed_events`, and logs a simulated notification. This processed-event record makes repeated delivery idempotent. The configured dead-letter topic is `loan-status-changed.DLT`.
 
-Applications rejected by these business rules are still saved with their decision, calculated EMI, and rejection reason. Invalid or missing request fields are rejected by request validation before the business rules run.
+## Data storage
 
-## Database layout
+- `loan_db.users` stores user records.
+- `loan_db.loan_applications` stores application inputs, decision, EMI, and rejection reason.
+- `notification_db.processed_events` stores event IDs already handled by the Notification Service.
 
-- `user_db` stores user records in the `users` table.
-- `loan_db` stores application data in the `loan_applications` table, including the applicant ID, input values, decision, EMI, and rejection reason.
-
-The applicant ID is verified through the User Service; it is stored as an ID in the loan service rather than as a cross-database JPA relationship. You can inspect persisted records in MySQL Workbench or with:
+Hibernate uses `ddl-auto=update` in the service configuration to create or update tables at startup. You can inspect records with:
 
 ```sql
-USE user_db;
-SELECT * FROM users;
-
 USE loan_db;
+SELECT * FROM users;
 SELECT * FROM loan_applications;
+
+USE notification_db;
+SELECT * FROM processed_events;
 ```
 
-## Project structure
+## Project layout
 
 ```text
 loan_application/
-|-- pom.xml
-|-- mvnw / mvnw.cmd
+|-- docker-compose.yml
+|-- docker/mysql/init.sql
+|-- loan-application-service/
+|   `-- src/main/java/com/example/loanapplication/
+|       |-- client/       # User Service HTTP client
+|       |-- event/        # Loan status event publisher and DTO
+|       |-- loan/         # Controller, service, DTOs, entity, repository, errors
+|       `-- aspect/       # Timing/monitoring
+|-- notification-service/
+|   `-- src/main/java/com/example/notification/
+|       |-- consumer/     # Kafka event consumer
+|       |-- config/       # Kafka consumer and DLT topic configuration
+|       `-- repository/   # Processed event tracking
 |-- user-service/
-|   |-- pom.xml
-|   `-- src/
-|       |-- main/java/com/example/userservice/
-|       |   |-- controller/
-|       |   |-- service/
-|       |   |-- repository/
-|       |   |-- entity/
-|       |   |-- dto/
-|       |   |-- exception/
-|       |   `-- UserServiceApplication.java
-|       |-- main/resources/application.properties
-|       `-- test/java/com/example/userservice/
-`-- loan-application-service/
-    |-- pom.xml
-    `-- src/
-        |-- main/java/com/example/loanapplication/
-        |   |-- loan/controller/
-        |   |-- loan/service/
-        |   |-- loan/repository/
-        |   |-- loan/entity/
-        |   |-- loan/dto/
-        |   |-- loan/exception/
-        |   |-- client/
-        |   |-- config/
-        |   `-- LoanApplication.java
-        |-- main/resources/application.properties
-        `-- test/java/com/example/loanapplication/
+|   `-- src/main/java/com/example/userservice/
+|       |-- controller/
+|       |-- service/
+|       |-- repository/
+|       |-- entity/
+|       `-- dto/
+|-- postman/
+|-- pom.xml
+|-- mvnw
+`-- mvnw.cmd
 ```
-
-The root `pom.xml` builds both service modules. Each service separates its REST controllers, business logic, persistence, entities, and request/response DTOs. The loan service has additional `client` and `config` packages for calling and configuring the User Service connection.
-
-## Tests
-
-The modules include automated tests for User Service integration and Loan Service client behavior, approval rules, and controller validation. Run them from the repository root with:
-
-```bash
-./mvnw test
-```
-
-## Milestones 1–3
-
-### Milestone 1: Persistence and API verification
-
-- Configured the Spring Boot applications to persist data in MySQL databases `user_db` and `loan_db`.
-- Implemented user creation and retrieval APIs, plus loan submission and retrieval APIs.
-- Added JPA/Hibernate persistence for users and loan applications, including approved and rejected loan decisions.
-- Verified API behavior with Postman and inspected database tables and persisted records with MySQL Workbench.
-
-### Milestone 2: Modular organization and loan approval
-
-- Refactored the application as a modular monolith, organizing functionality into clear modules and layers while keeping it in one deployment unit at that stage.
-- Separated controller, service, repository, entity, and DTO responsibilities to keep the code maintainable and testable.
-- Implemented loan eligibility checks for amount, tenure, credit score, and affordability, with explicit rejection reasons.
-- Added validation and error handling for invalid input and missing applicants, and persisted business-rule rejections as loan records.
-- Added automated tests around approval decisions and controller validation.
-
-### Milestone 3: Extracted User Service
-
-- Moved user management into the independently runnable `user-service` application on port `8081`, with its own API and `user_db` persistence.
-- Kept loan processing in `loan-application-service` on port `8080`, backed by `loan_db`.
-- Integrated the services over HTTP using Spring `RestClient`; loan submission checks the user before applying loan rules.
-- Mapped a missing user to `404 Not Found` and an unavailable User Service to `503 Service Unavailable`.
-
