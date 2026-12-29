@@ -297,22 +297,6 @@ Run these from the Kafka installation directory:
 
 The Notification Service declares the DLT with three partitions and one replica. The loan status topic is created by the broker when first used unless it is created ahead of time.
 
-## Build and Testing
-
-Build an individual service from the repository root, for example:
-
-```powershell
-.\mvnw.cmd -f loan-application-service/pom.xml clean package
-```
-
-Run the available automated tests for that service:
-
-```powershell
-.\mvnw.cmd -f loan-application-service/pom.xml test
-```
-
-The repository includes tests for user persistence/integration, loan approval rules, loan controller validation, and User Service client behavior. The Notification Service currently has no test source files.
-
 ---
 
 **Built with Java 21, Spring Boot, MySQL, Redis, Apache Kafka, and Docker.**
