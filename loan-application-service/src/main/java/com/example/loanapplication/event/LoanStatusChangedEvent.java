@@ -2,7 +2,14 @@ package com.example.loanapplication.event;
 /* Month-3 Requirement
  * Publish LoanStatusChangedEvent from loan-application-service to a kafka topic so notification-service can consume it and process the loan status notification.
  */
+import java.util.UUID;
 public class LoanStatusChangedEvent {
+    /*
+     * Idempotency Scenario:
+     * Kafka may redeliver the same loan-status event if the consumer crashes after processing it but before committing its offset.
+     * The unique eventId helps the Notification Service identify and skip the duplicate event, preventing the customer from receiving duplicate notifications.
+     */
+    private String eventId; // Every new loan-status event receives a unique UUID.
     private Long loanId; // The notification service needs to know which loan application has changed it's status. It's the Unique ID of the loan application.
     private Long userId; // Identifies the user who should receive the notification. ID of the loan Applicant.
     private String status; // Status such as APPROVED or REJECTED. Communicates the outcome of the loan application.
@@ -17,6 +24,7 @@ public class LoanStatusChangedEvent {
     //Used by loan-application-service to create an event with all required details before publishing it to kafka.
     //Parameterized Constructor: Producer side: creates the event with data.
     public LoanStatusChangedEvent(Long loanId, Long userId, String status, String message){
+        this.eventId = UUID.randomUUID().toString();
         this.loanId = loanId;
         this.userId = userId;
         this.status = status;
@@ -29,6 +37,7 @@ public class LoanStatusChangedEvent {
      * These getter methods return the values stored in the event object.
      * The notification-service can use them to identify the loan, user, status and notification message.
      */
+     public String getEventId() { return eventId; }
      public Long getLoanId(){
          return loanId;
      }
@@ -46,6 +55,7 @@ public class LoanStatusChangedEvent {
      *  Jackson calls these setter methods during JSON deserialization to assign JSON values to Java object fields.
      *  These methods allow Notification Service to access the complete event data after JSON-to-Java conversion.
      */
+    public void setEventId(String eventId) { this.eventId = eventId; }
     public void setLoanId(Long loanId) { // Assigns the loan ID received from the Kafka JSON message.
         this.loanId = loanId;
     }

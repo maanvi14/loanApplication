@@ -7,6 +7,8 @@ import org.springframework.kafka.core.KafkaTemplate;
 
 import org.springframework.stereotype.Service;
 
+import java.util.concurrent.CompletableFuture;
+
 /* Month-3 Requirement: Modify loan-application-service to publish LoanStatusChangedEvent to a kafka topic so notification-service can consume and process it.
  * Responsibility: This class implements the PRODUCER side of Kafka communication.
  * It sends loan status change events to kafka without directly calling the notification-service.
@@ -74,14 +76,43 @@ public class LoanStatusChangedEventPublisher {
      * 3. Passes the topic name to specify where the message should go.
      * 4. Passes loanId as the message key to identify the loan.
      * 5. Passes the event object as the message value (actual data).
-     *
+     * event contains eventId, loanId, userId, status and message.
      * The configured JSON serializer converts the Java event object into JSON before Kafka receives the message.
      */
     public void publishEvent(LoanStatusChangedEvent event) {
-        kafkaTemplate.send(
+        // Publish the loan-status event asynchronously to Kafka.
+        CompletableFuture<?> publishResult = kafkaTemplate.send(
                 TOPIC,                              // Kafka topic receiving the event
                 String.valueOf(event.getLoanId()),  // Message key (Loan ID)
                 event                               // Message value (Event data)
         );
+        /*
+         * Observe the asynchronous publishing result.
+         *
+         * SUCCESS:
+         * Kafka acknowledged the record. Log its event ID, partition and offset.
+         *
+         * FAILURE:
+         * Publishing failed. Log the event ID and error for investigation.
+         */
+        publishResult.whenComplete((result, exception) -> {
+
+            if (exception != null) {
+                System.err.println(
+                        "Kafka publishing failed. Event ID: "
+                                + event.getEventId()
+                                + ", Loan ID: " + event.getLoanId()
+                                + ", Error: " + exception.getMessage()
+                );
+
+            }
+            else {
+                System.out.println(
+                        "Kafka publishing successful. Event ID: "
+                                + event.getEventId()
+                                + ", Loan ID: " + event.getLoanId()
+                );
+            }
+        });
     }
 }

@@ -77,13 +77,13 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- Spring Kafka: Producer and consumer integration -->
+        <!-- Spring Kafka: Producer and Consumer Integration -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-kafka</artifactId>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
         </dependency>
 
-        <!-- Jackson 2 Databind: required by Spring Kafka's JsonSerializer -->
+        <!-- Jackson: JSON Serialization and Deserialization -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
