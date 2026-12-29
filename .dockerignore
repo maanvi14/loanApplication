@@ -1,0 +1,28 @@
+# Exclude compiled Maven output because Docker will build fresh JAR files.
+**/target/
+
+# Exclude IntelliJ IDEA project-specific settings.
+.idea/
+
+# Exclude Git version-control history and metadata.
+.git/
+
+# Exclude Maven Wrapper files because the Docker build uses Maven from its build image.
+.mvn/
+mvnw
+mvnw.cmd
+
+# Exclude local operating system files.
+.DS_Store
+Thumbs.db
+
+# Exclude log files generated during local application execution.
+**/*.log
+
+# Exclude environment files that may contain passwords or secrets.
+.env
+.env.*
+
+# Exclude temporary and backup files.
+**/*.tmp
+**/*.bak

@@ -21,6 +21,7 @@
         <module>loan-application-service</module>
         <module>user-service</module>
         <module>notification-service</module>
+        <module>docker</module>
     </modules>
 
     <properties>

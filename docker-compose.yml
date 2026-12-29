@@ -1,0 +1,281 @@
+services:
+  mysql:
+    # Using the official MySQL 8.4 image.
+    image: mysql:8.4
+
+    # Giving the MySQL container a recognizable name.
+    container_name: fintech-mysql
+
+    # Restarting the container automatically unless manually stopped.
+    restart: unless-stopped
+
+    environment:
+      # Read the MySQL root password from the root .env file.
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
+      # Creating the primary application database on first initialization.
+      MYSQL_DATABASE: loan_db
+
+    ports:
+      # HOST_PORT:CONTAINER_PORT
+      # Laptop connects through localhost:3307.
+      # Other containers connect through mysql:3306.
+      - "3307:3306"
+
+    volumes:
+      # Persist MySQL data even if the container is recreated.
+      - mysql_data:/var/lib/mysql
+
+      # Execute the initialization SQL file on first database initialization.
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+    healthcheck:
+      # Check whether MySQL is ready to accept connections.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+
+  kafka:
+    # Use the Apache Kafka 4.4.0 image.
+    image: apache/kafka:4.4.0
+
+    # Give the Kafka container a recognizable name.
+    container_name: fintech-kafka
+
+    # Restart Kafka automatically unless manually stopped.
+    restart: unless-stopped
+
+    ports:
+      # Expose Kafka to the laptop on localhost:9093.
+      - "9093:9092"
+
+    environment:
+      # Assign a unique ID to this Kafka node.
+      KAFKA_NODE_ID: 1
+
+      # Run this node as both broker and controller.
+      KAFKA_PROCESS_ROLES: broker,controller
+
+      # Define internal, controller, and external listeners.
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,EXTERNAL://0.0.0.0:9092
+
+      # Advertise different addresses to containers and the laptop.
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,EXTERNAL://localhost:9093
+
+      # Map listener names to their security protocols.
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+
+      # Specify the listener used for controller communication.
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+
+      # Identify the controller participating in the KRaft quorum.
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+
+      # Use the internal listener for broker-to-broker communication.
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      # Allow a single replica for the internal offsets topic.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+      # Configure transaction state topic replication for one broker.
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+
+      # Require one in-sync replica for transaction state.
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      # Set the default replication factor for newly created topics.
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+
+      # Create topics with three partitions by default.
+      KAFKA_NUM_PARTITIONS: 3
+
+      # Provide the cluster ID required for KRaft storage initialization.
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+
+    volumes:
+      # Persist Kafka logs and metadata across container restarts.
+      - kafka_data:/var/lib/kafka/data
+
+
+  # ==========================================================
+  # 3. REDIS CACHE
+  # GOAL:
+  # Provide fast in-memory data access for User Service.
+  # Redis reduces repeated database reads for cached data.
+  # ==========================================================
+  redis:
+    # Use the lightweight Redis 7.4 Alpine image.
+    image: redis:7.4-alpine
+
+    # Give the Redis container a recognizable name.
+    container_name: fintech-redis
+
+    # Restart Redis automatically unless manually stopped.
+    restart: unless-stopped
+
+    ports:
+      # Laptop connects through localhost:6380.
+      # Other containers connect through redis:6379.
+      - "6380:6379"
+
+    # Enable Redis append-only persistence.
+    command: redis-server --appendonly yes
+
+    volumes:
+      # Persist Redis data in a Docker-managed volume.
+      - redis_data:/data
+
+    healthcheck:
+      # Verify that Redis is responding to commands.
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+
+  user-service:
+    build:
+      # Use the project root as build context because the
+      # Dockerfile needs the root Maven POM and module POMs.
+      context: .
+
+      # Specify the User Service Dockerfile.
+      dockerfile: user-service/Dockerfile
+
+    # Assign a recognizable container name.
+    container_name: fintech-user-service
+
+    # Restart automatically unless manually stopped.
+    restart: unless-stopped
+
+    ports:
+      # Expose User Service on laptop port 8081.
+      - "8081:8081"
+
+    environment:
+      # Connect to MySQL using the Docker service name.
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/loan_db
+
+      # Specify the MySQL username.
+      SPRING_DATASOURCE_USERNAME: root
+
+      # Read the database password from the .env file.
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
+      # Connect to Redis using its Docker service name.
+      SPRING_DATA_REDIS_HOST: redis
+
+      # Use Redis's internal container port.
+      SPRING_DATA_REDIS_PORT: 6379
+
+    depends_on:
+      # Wait until MySQL passes its health check.
+      mysql:
+        condition: service_healthy
+
+      # Wait until Redis passes its health check.
+      redis:
+        condition: service_healthy
+
+  loan-application-service:
+    build:
+      # Use the project root as Docker build context.
+      context: .
+
+      # Specify the Loan Application Service Dockerfile.
+      dockerfile: loan-application-service/Dockerfile
+
+    # Assign a recognizable container name.
+    container_name: fintech-loan-service
+
+    # Restart automatically unless manually stopped.
+    restart: unless-stopped
+
+    ports:
+      # Expose Loan Application Service on laptop port 8080.
+      - "8080:8080"
+
+    environment:
+      # Connect to the shared loan database.
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/loan_db
+
+      # Specify the MySQL username.
+      SPRING_DATASOURCE_USERNAME: root
+
+      # Read the database password from the .env file.
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
+      # Connect to Kafka using its internal Docker listener.
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+      # Communicate with User Service using its service name.
+      USER_SERVICE_BASE_URL: http://user-service:8081
+
+    depends_on:
+      # Wait until MySQL is healthy.
+      mysql:
+        condition: service_healthy
+
+      # Start Kafka before starting Loan Service.
+      # This does not guarantee Kafka is fully ready.
+      kafka:
+        condition: service_started
+
+      # Start User Service before Loan Service.
+      user-service:
+        condition: service_started
+
+
+  notification-service:
+    build:
+      # Use the project root as Docker build context.
+      context: .
+
+      # Specify the Notification Service Dockerfile.
+      dockerfile: notification-service/Dockerfile
+
+    # Assign a recognizable container name.
+    container_name: fintech-notification-service
+
+    # Restart automatically unless manually stopped.
+    restart: unless-stopped
+
+    ports:
+      # Expose Notification Service on laptop port 8082.
+      - "8082:8082"
+
+    environment:
+      # Connect to the separate notification database.
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/notification_db
+
+      # Specify the MySQL username.
+      SPRING_DATASOURCE_USERNAME: root
+
+      # Read the database password from the .env file.
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
+      # Connect to Kafka through its internal Docker listener.
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+    depends_on:
+      # Wait until MySQL is healthy.
+      mysql:
+        condition: service_healthy
+
+      # Start Kafka before Notification Service.
+      # This does not guarantee Kafka is fully ready.
+      kafka:
+        condition: service_started
+
+volumes:
+
+  # Store MySQL database files persistently.
+  mysql_data:
+
+  # Store Kafka messages, logs, and metadata persistently.
+  kafka_data:
+
+  # Store Redis persistence files.
+  redis_data:
