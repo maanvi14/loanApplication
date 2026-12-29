@@ -1,136 +1,192 @@
 # Loan Application Platform
 
-A Java 21, Spring Boot, and Maven multi-module project for user management, loan evaluation, and asynchronous loan status notifications. It contains three independently runnable services and a Docker Compose environment for the supporting infrastructure.
+A Java 21 and Spring Boot fintech application for user management, loan evaluation, and asynchronous loan status notifications. It uses MySQL for persistent storage, Redis for user lookup caching, and Apache Kafka for event-driven communication.
 
-## Services and architecture
-
-| Service | Port | Responsibility | Storage / dependencies |
-| --- | ---: | --- | --- |
-| `user-service` | `8081` | Create, retrieve, update, and delete users; cache user lookups | MySQL `loan_db`, Redis |
-| `loan-application-service` | `8080` | Verify applicants, evaluate and persist loan applications, publish status events | MySQL `loan_db`, User Service, Kafka |
-| `notification-service` | `8082` | Consume loan status events, track processed event IDs, and simulate notifications in logs | MySQL `notification_db`, Kafka |
+## Architecture
 
 ```mermaid
-flowchart LR
-    Client --> UserService[User Service :8081]
-    Client --> LoanService[Loan Application Service :8080]
-    LoanService -->|verify applicant| UserService
-    LoanService -->|loan-status-changed| Kafka[(Kafka)]
-    Kafka --> Notification[Notification Service :8082]
-    UserService --> Redis[(Redis cache)]
-    UserService --> LoanDB[(MySQL loan_db)]
-    LoanService --> LoanDB
-    Notification --> NotificationDB[(MySQL notification_db)]
+flowchart TD
+    Client[Client / Postman]
+
+    Client --> US[User Service<br/>8081]
+    Client --> LS[Loan Application Service<br/>8080]
+
+    LS -->|REST API| US
+    US --> DB[(MySQL<br/>loan_db)]
+    LS --> DB
+    US --> Redis[(Redis Cache)]
+
+    LS -->|LoanStatusChangedEvent| Kafka[Kafka<br/>loan-status-changed]
+    Kafka --> NS[Notification Service<br/>8082]
+    NS --> NDB[(MySQL<br/>notification_db)]
+    NS --> Logs[Notification Logs]
 ```
 
-The User Service and Loan Application Service currently use the same `loan_db` database in both their local application configuration and Docker Compose configuration. They own separate tables and communicate over HTTP; the loan service stores a user ID rather than a cross-service JPA relationship. The Notification Service uses its own database. Notification delivery is currently simulated through application logs; no email or SMS provider is configured.
+| Service | Port | Responsibility |
+|---|---:|---|
+| User Service | 8081 | User CRUD APIs and Redis caching |
+| Loan Application Service | 8080 | Applicant verification, loan evaluation, persistence, and Kafka event publishing |
+| Notification Service | 8082 | Kafka event consumption, event deduplication, and simulated notification processing |
 
-## Implemented features
+The User Service and Loan Application Service share `loan_db` and own separate tables. The loan service stores the user ID and verifies it through the User Service HTTP API. The Notification Service uses its own `notification_db` database. Notifications are currently simulated in application logs; no email or SMS provider is configured.
 
-- User CRUD endpoints with request validation and duplicate email handling.
-- Redis caching for `GET /users/{id}`; successful user updates and deletions evict the corresponding cached entry. Cache TTL is 10 minutes.
-- Loan submission with applicant verification through the User Service, EMI calculation, approval or rejection, and persistence of both decisions.
-- Paginated loan history by user ID.
-- Kafka events published to `loan-status-changed` after loan evaluation. The notification consumer records processed event IDs to prevent duplicate processing and logs a simulated notification. Failed events are routed to `loan-status-changed.DLT` after retries.
-- Spring AOP service timing/monitoring aspects.
+## Key Features
 
-## Technology
+- **User management:** Create, retrieve, update, and delete users with request validation and duplicate email handling.
+- **Redis caching:** Cache user lookups by ID for 10 minutes. Updating or deleting a user evicts the corresponding cached entry.
+- **Loan evaluation:** Verify the applicant, calculate EMI, apply eligibility rules, save approved and rejected decisions, and retrieve paginated loan history.
+- **Kafka messaging:** Publish loan status events to `loan-status-changed` using the loan ID as the Kafka record key.
+- **Consumer reliability:** Use consumer group `notification-service-group`, record acknowledgements, retry failed processing, route exhausted failures to `loan-status-changed.DLT`, and deduplicate events by event ID.
+- **Monitoring:** Use Spring AOP to log service execution timing and outcomes.
+- **Containerization:** Build each service with its own Dockerfile and run the platform and supporting infrastructure with Docker Compose.
 
-- Java 21, Spring Boot 4.2.0, Maven
-- Spring MVC, Spring Data JPA, Hibernate, Jakarta Validation, Spring AOP
-- MySQL 8.4, Redis 7.4, Apache Kafka 4.4.0
-- Docker and Docker Compose
+## Technology Stack
 
-## Run with Docker Compose
+| Category | Technologies |
+|---|---|
+| Language | Java 21 |
+| Framework | Spring Boot 4.2.0 |
+| Build | Maven and Maven Wrapper |
+| Backend | Spring MVC, Spring Data JPA, Hibernate, Jakarta Validation |
+| Database | MySQL 8.4 |
+| Caching | Redis 7.4 |
+| Messaging | Apache Kafka 4.4.0, Spring Kafka |
+| Monitoring | Spring AOP |
+| Containerization | Docker, Docker Compose |
+| API tooling | Postman |
 
-Docker Compose starts MySQL, Kafka, Redis, and all three application services. The Compose file reads `DB_PASSWORD` from a root `.env` file. Set it to the MySQL root password you want Compose to use; do not commit real credentials.
+## Project Structure
 
-```dotenv
-DB_PASSWORD=your-mysql-password
+```text
+loan_application/
+├── user-service/
+│   ├── Dockerfile
+│   └── src/
+├── loan-application-service/
+│   ├── DockerFile
+│   └── src/
+├── notification-service/
+│   ├── DockerFile
+│   └── src/
+├── docker/
+│   └── mysql/
+│       └── init.sql
+├── postman/
+├── docker-compose.yml
+├── .dockerignore
+├── pom.xml
+├── mvnw
+└── mvnw.cmd
 ```
 
-From the repository root:
+## Getting Started
 
-```bash
-docker compose up --build
-```
+### Prerequisites
 
-The first MySQL initialization creates `loan_db` and `notification_db`. The `mysql_data` volume persists database data across container restarts. Published host ports are:
+- JDK 21
+- MySQL 8.4
+- Redis 7.4
+- Apache Kafka 4.4.0
+- Docker Desktop and Docker Compose for containerized execution
 
-| Component | Host address |
-| --- | --- |
-| Loan Application Service | `http://localhost:8080` |
-| User Service | `http://localhost:8081` |
-| Notification Service | `http://localhost:8082` |
-| MySQL | `localhost:3307` |
-| Kafka | `localhost:9093` |
-| Redis | `localhost:6380` |
+The included Maven Wrapper can be used instead of installing Maven separately.
 
-Kafka and MySQL use different internal and host ports in Compose. Containers connect using service names and internal ports; locally run applications use the localhost configuration described below.
+### Database Setup for Local Runs
 
-Stop the stack with `docker compose down`. Add `-v` only if you also intend to remove the persisted Compose volumes and their data.
-
-## Run services locally
-
-Prerequisites: JDK 21, MySQL, Redis, Kafka, and the included Maven Wrapper. Create the databases and set the database password in each service process environment:
+Create the databases if they do not already exist:
 
 ```sql
-CREATE DATABASE loan_db;
-CREATE DATABASE notification_db;
+CREATE DATABASE IF NOT EXISTS loan_db;
+CREATE DATABASE IF NOT EXISTS notification_db;
 ```
 
-PowerShell example:
+Set the MySQL password in each service process environment. For PowerShell:
 
 ```powershell
 $env:DB_PASSWORD = "your-mysql-password"
 ```
 
-Default local configuration expects MySQL at `localhost:3306`, Redis at `localhost:6379`, and Kafka at `localhost:9092`. Start the infrastructure first, then run each service in a separate terminal from the repository root:
+For Docker Compose, set `DB_PASSWORD` in the root `.env` file:
 
-```powershell
-.\mvnw.cmd -pl user-service spring-boot:run
-.\mvnw.cmd -pl loan-application-service spring-boot:run
-.\mvnw.cmd -pl notification-service spring-boot:run
+```dotenv
+DB_PASSWORD=your-mysql-password
 ```
 
-The Loan Application Service calls the User Service at `http://localhost:8081` by default. Override `user-service.base-url` when running it in a different environment. Override standard Spring datasource and Kafka properties as needed.
+Do not commit real credentials to GitHub.
 
-## Build and tests
+### Run Locally
 
-Build all Maven modules from the repository root:
+The local application properties expect MySQL at `localhost:3306`, Redis at `localhost:6379`, Kafka at `localhost:9092`, and the User Service at `http://localhost:8081`. Start those dependencies first, then run each service in a separate terminal from the project root:
 
-```powershell
-.\mvnw.cmd clean package
-```
-
-Run the automated tests:
+**User Service**
 
 ```powershell
-.\mvnw.cmd test
+.\mvnw.cmd -f user-service/pom.xml spring-boot:run
 ```
 
-The repository includes tests for user persistence/integration, loan approval rules, loan controller validation, and User Service client behavior.
+**Loan Application Service**
 
-## HTTP API
+```powershell
+.\mvnw.cmd -f loan-application-service/pom.xml spring-boot:run
+```
 
-All request and response bodies are JSON.
+**Notification Service**
+
+```powershell
+.\mvnw.cmd -f notification-service/pom.xml spring-boot:run
+```
+
+### Run with Docker Compose
+
+Build and start the complete environment in the background:
+
+```bash
+docker compose up --build -d
+```
+
+Check running containers and view logs:
+
+```bash
+docker compose ps
+docker compose logs -f
+```
+
+Stop the environment:
+
+```bash
+docker compose down
+```
+
+Use `docker compose down -v` only when you also intend to delete persisted volumes and their data. The first MySQL initialization creates `loan_db` and `notification_db`.
+
+### Docker Port Mapping
+
+| Component | Host port | Container port |
+|---|---:|---:|
+| User Service | 8081 | 8081 |
+| Loan Application Service | 8080 | 8080 |
+| Notification Service | 8082 | 8082 |
+| MySQL | 3307 | 3306 |
+| Kafka | 9093 | 9092 (external); 29092 (internal) |
+| Redis | 6380 | 6379 |
+
+Containers communicate using Docker service names and internal ports. Applications running on the host connect to Kafka at `localhost:9093` when using the Compose broker.
+
+## API Overview
+
+All request and response bodies use JSON.
 
 ### User Service — `http://localhost:8081`
 
-| Method | Path | Description | Success |
-| --- | --- | --- | --- |
+| Method | Endpoint | Description | Success |
+|---|---|---|---|
 | `POST` | `/users` | Create a user | `201 Created` |
-| `GET` | `/users/{id}` | Retrieve one user (Redis cached) | `200 OK` |
+| `GET` | `/users/{id}` | Retrieve a user by ID | `200 OK` |
 | `GET` | `/users` | List users | `200 OK` |
-| `PUT` | `/users/{id}` | Update a user's name, email, and phone | `200 OK` |
+| `PUT` | `/users/{id}` | Update a user | `200 OK` |
 | `DELETE` | `/users/{id}` | Delete a user | `204 No Content` |
 
-Create a user:
-
-```http
-POST /users
-Content-Type: application/json
-```
+Create a user with `POST /users`:
 
 ```json
 {
@@ -140,21 +196,16 @@ Content-Type: application/json
 }
 ```
 
-Update uses the same fields at `PUT /users/{id}`. Both operations reject invalid email or blank required fields. The update endpoint also requires a ten-digit phone number. Duplicate email and unknown user errors are handled by the service's exception handler.
+The update endpoint accepts the same fields. It validates the email and requires a 10-digit phone number. Duplicate email and unknown user errors are handled by the service exception handler.
 
 ### Loan Application Service — `http://localhost:8080`
 
-| Method | Path | Description | Success |
-| --- | --- | --- | --- |
-| `POST` | `/loans` | Submit, evaluate, and store a loan application | `201 Created` |
-| `GET` | `/loans?userId={id}` | Return a user's applications, paginated | `200 OK` |
+| Method | Endpoint | Description | Success |
+|---|---|---|---|
+| `POST` | `/loans` | Submit and evaluate a loan application | `201 Created` |
+| `GET` | `/loans?userId={id}` | Retrieve a user's paginated loan history | `200 OK` |
 
-Submit an application:
-
-```http
-POST /loans
-Content-Type: application/json
-```
+Sample loan application:
 
 ```json
 {
@@ -167,66 +218,101 @@ Content-Type: application/json
 }
 ```
 
-The response contains the application ID, user ID, loan amount, status, monthly EMI, and rejection reason when applicable. The history endpoint uses Spring `Pageable` query parameters such as `page`, `size`, and `sort`.
+The response includes the application ID, user ID, loan amount, status, monthly EMI, and rejection reason when applicable. The history endpoint accepts Spring `Pageable` parameters such as `page`, `size`, and `sort`.
 
-### Loan evaluation
+## Loan Evaluation Rules
 
-The service first verifies that `userId` exists. It then applies these business rules in order:
+The applicant must exist in the User Service. The Loan Application Service applies these business rules in order:
 
-1. Loan amount must be between `10,000` and `1,000,000`, inclusive.
-2. Tenure must be between 6 and 60 months, inclusive.
-3. Credit score must be at least 700.
-4. Existing EMI plus calculated EMI must not exceed 50% of monthly income (`annualIncome / 12`).
+| Rule | Condition |
+|---|---|
+| Loan amount | ₹10,000–₹10,00,000, inclusive |
+| Tenure | 6–60 months, inclusive |
+| Credit score | At least 700 |
+| Affordability | Existing EMI + new EMI ≤ 50% of monthly income |
 
-The default annual interest rate is 12%, configured by `loan.annual-interest-rate`. Business-rule failures are stored as rejected applications with one of `AMOUNT_OUT_OF_RANGE`, `TENURE_OUT_OF_RANGE`, `LOW_CREDIT_SCORE`, or `NOT_AFFORDABLE`. Missing or invalid request fields fail validation with `400 Bad Request`; an unknown applicant returns `404 Not Found`; an unavailable User Service returns `503 Service Unavailable`.
+Monthly income is `annualIncome / 12`. The default annual interest rate is 12%, configured with `loan.annual-interest-rate`.
 
-## Event flow
+Business rule failures are stored as rejected applications with one of these reason codes:
 
-After saving an evaluated application, the Loan Application Service publishes a `LoanStatusChangedEvent` to Kafka topic `loan-status-changed`. The event includes an event ID, loan ID, user ID, status, and message. The Notification Service consumes the event, records its event ID in `notification_db.processed_events`, and logs a simulated notification. This processed-event record makes repeated delivery idempotent. The configured dead-letter topic is `loan-status-changed.DLT`.
+- `AMOUNT_OUT_OF_RANGE`
+- `TENURE_OUT_OF_RANGE`
+- `LOW_CREDIT_SCORE`
+- `NOT_AFFORDABLE`
 
-## Data storage
+Invalid request fields return `400 Bad Request`, an unknown applicant returns `404 Not Found`, and an unavailable User Service returns `503 Service Unavailable`.
 
-- `loan_db.users` stores user records.
-- `loan_db.loan_applications` stores application inputs, decision, EMI, and rejection reason.
-- `notification_db.processed_events` stores event IDs already handled by the Notification Service.
+## Kafka Event Flow
 
-Hibernate uses `ddl-auto=update` in the service configuration to create or update tables at startup. You can inspect records with:
+1. The Loan Application Service evaluates and saves an application.
+2. It publishes a `LoanStatusChangedEvent` to `loan-status-changed` with the loan ID as the record key.
+3. Kafka assigns the record to a partition based on its key.
+4. The Notification Service consumes it as part of `notification-service-group`.
+5. The consumer claims the event ID in the `processed_events` table before processing the simulated notification.
+6. A repeated event ID is skipped. Processing failures are retried and then sent to `loan-status-changed.DLT` if retries are exhausted.
 
-```sql
-USE loan_db;
-SELECT * FROM users;
-SELECT * FROM loan_applications;
+Event fields: `eventId`, `loanId`, `userId`, `status`, and `message`. Notifications are currently written to application logs.
 
-USE notification_db;
-SELECT * FROM processed_events;
+## Useful Kafka CLI Commands
+
+The Compose broker is available to host tools at `localhost:9093`. A Kafka broker installed and run directly on the host is expected at `localhost:9092`. The examples below use the Windows Kafka scripts; replace the bootstrap address as appropriate for your setup.
+
+Run these from the Kafka installation directory:
+
+**List topics**
+
+```powershell
+.\bin\windows\kafka-topics.bat --bootstrap-server localhost:9093 --list
 ```
 
-## Project layout
+**Describe the loan status topic and partitions**
 
-```text
-loan_application/
-|-- docker-compose.yml
-|-- docker/mysql/init.sql
-|-- loan-application-service/
-|   `-- src/main/java/com/example/loanapplication/
-|       |-- client/       # User Service HTTP client
-|       |-- event/        # Loan status event publisher and DTO
-|       |-- loan/         # Controller, service, DTOs, entity, repository, errors
-|       `-- aspect/       # Timing/monitoring
-|-- notification-service/
-|   `-- src/main/java/com/example/notification/
-|       |-- consumer/     # Kafka event consumer
-|       |-- config/       # Kafka consumer and DLT topic configuration
-|       `-- repository/   # Processed event tracking
-|-- user-service/
-|   `-- src/main/java/com/example/userservice/
-|       |-- controller/
-|       |-- service/
-|       |-- repository/
-|       |-- entity/
-|       `-- dto/
-|-- postman/
-|-- pom.xml
-|-- mvnw
-`-- mvnw.cmd
+```powershell
+.\bin\windows\kafka-topics.bat --bootstrap-server localhost:9093 --describe --topic loan-status-changed
 ```
+
+**Create the loan status topic with three partitions**
+
+```powershell
+.\bin\windows\kafka-topics.bat --bootstrap-server localhost:9093 --create --topic loan-status-changed --partitions 3 --replication-factor 1
+```
+
+**List consumer groups**
+
+```powershell
+.\bin\windows\kafka-consumer-groups.bat --bootstrap-server localhost:9093 --list
+```
+
+**Inspect consumer offsets and lag**
+
+```powershell
+.\bin\windows\kafka-consumer-groups.bat --bootstrap-server localhost:9093 --describe --group notification-service-group
+```
+
+**Inspect the Dead Letter Topic**
+
+```powershell
+.\bin\windows\kafka-topics.bat --bootstrap-server localhost:9093 --describe --topic loan-status-changed.DLT
+```
+
+The Notification Service declares the DLT with three partitions and one replica. The loan status topic is created by the broker when first used unless it is created ahead of time.
+
+## Build and Testing
+
+Build an individual service from the repository root, for example:
+
+```powershell
+.\mvnw.cmd -f loan-application-service/pom.xml clean package
+```
+
+Run the available automated tests for that service:
+
+```powershell
+.\mvnw.cmd -f loan-application-service/pom.xml test
+```
+
+The repository includes tests for user persistence/integration, loan approval rules, loan controller validation, and User Service client behavior. The Notification Service currently has no test source files.
+
+---
+
+**Built with Java 21, Spring Boot, MySQL, Redis, Apache Kafka, and Docker.**
